@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1F3864"/>
+      <stop offset="100%" stop-color="#2F5597"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <path d="M118 312 V128 L256 244 L394 128 V312" fill="none" stroke="#FFFFFF" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="72" y="392" width="368" height="44" rx="22" fill="#FFC000"/>
+  <text x="256" y="423" text-anchor="middle" font-family="Segoe UI, Roboto, Arial, sans-serif" font-weight="800" font-size="30" fill="#182A4C" letter-spacing="1.5">TIENDA MASS</text>
+</svg>
