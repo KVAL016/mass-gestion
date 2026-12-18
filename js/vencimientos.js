@@ -1,6 +1,7 @@
 /**
- * Módulo Vencimientos – Semáforo A/B/C/D, política de retiro, gestión completa
- * para equipo y coordinador, escáner de cámara para SKU y consulta sin conexión.
+ * Módulo Vencimientos + Catálogo (Código de barras EAN ↔ SKU Mass).
+ * Semáforo A/B/C/D, política de retiro, escáner con autorrelleno desde Catálogo
+ * (+ sugerencia opcional de Open Food Facts), editor de Catálogo y consulta sin conexión.
  */
 (function (global) {
   'use strict';
@@ -30,6 +31,7 @@
   var D = null;
   var filtro = 'todos';
   var editandoId = null;
+  var editandoCatFila = null;
   var cargando = false;
   var iniciado = false;
 
@@ -52,6 +54,34 @@
   function fechaCorta(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : ''; }
   function sumarDias(iso, n) { return new Date(Date.parse(iso + 'T00:00:00Z') + n * 86400000).toISOString().slice(0, 10); }
   function plural(n, a, b) { return n + ' ' + (Math.abs(n) === 1 ? a : b); }
+
+  function catalogoLista() {
+    return (D && Array.isArray(D.catalogo)) ? D.catalogo : [];
+  }
+
+  function buscarEnCatalogoPorBarra(codigo) {
+    var c = String(codigo || '').trim();
+    if (!c) return null;
+    var cat = catalogoLista();
+    for (var i = 0; i < cat.length; i++) {
+      if (cat[i].barcode && cat[i].barcode === c) return cat[i];
+    }
+    // Respaldo: si escanearon una etiqueta interna que contiene el SKU Mass
+    for (var j = 0; j < cat.length; j++) {
+      if (cat[j].sku && cat[j].sku === c) return cat[j];
+    }
+    return null;
+  }
+
+  function buscarEnCatalogoPorSku(sku) {
+    var s = String(sku || '').trim();
+    if (!s) return null;
+    var cat = catalogoLista();
+    for (var i = 0; i < cat.length; i++) {
+      if (cat[i].sku && cat[i].sku === s) return cat[i];
+    }
+    return null;
+  }
 
   function categoria(nombre) {
     if (!D || !D.listas) return null;
@@ -82,7 +112,7 @@
   function pintar() {
     if (!D) return;
     var offline = global.MassApp.estaOffline();
-    $('vencHoyTxt').textContent = 'Hoy ' + fechaCorta(D.hoy);
+    $('vencHoyTxt').textContent = 'Hoy ' + fechaCorta(D.hoy) + ' · ' + plural(catalogoLista().length, 'producto', 'productos') + ' en catálogo';
     $('btnNuevoProd').disabled = offline;
 
     function z() { return { n: 0, u: 0, s: 0 }; }
@@ -112,7 +142,9 @@
       if (filtro === 'R' && !x.e.retirar) return false;
       if (filtro !== 'todos' && filtro !== 'R' && x.e.g !== filtro) return false;
       if (!q) return true;
-      return [x.it.desc, x.it.sku, x.it.linea, x.it.comentario, x.it.accion, fechaCorta(x.it.fechaISO)].join(' ').toLowerCase().indexOf(q) >= 0;
+      var catMatch = x.it.sku ? buscarEnCatalogoPorSku(x.it.sku) : null;
+      var barraTxt = catMatch ? catMatch.barcode : '';
+      return [x.it.desc, x.it.sku, barraTxt, x.it.linea, x.it.comentario, x.it.accion, fechaCorta(x.it.fechaISO)].join(' ').toLowerCase().indexOf(q) >= 0;
     });
 
     var orden = $('vencOrden').value;
@@ -131,6 +163,10 @@
     $('vencLista').innerHTML = vis.length
       ? vis.map(function (x) { return tarjetaHtml(x, offline); }).join('')
       : '<div class="vacio-box">No hay productos en esta vista.</div>';
+
+    if ($('modalCatalogo').classList.contains('ver')) {
+      pintarCatalogo();
+    }
   }
 
   function tarjetaHtml(x, offline) {
@@ -169,7 +205,9 @@
   }
 
   function formAbierto() {
-    return $('modalProd').classList.contains('ver');
+    return $('modalProd').classList.contains('ver') ||
+      $('modalCatalogo').classList.contains('ver') ||
+      $('modalCatItem').classList.contains('ver');
   }
 
   function cargar(silencioso) {
@@ -222,15 +260,17 @@
       });
   }
 
-  // ---------------------------------------------------------------- formulario modal
+  // ---------------------------------------------------------------- listas compartidas
 
-  function llenarListas(it) {
-    var L = D.listas || { categorias: [], lineas: [], acciones: [], unidades: ['UND'] };
+  function llenarSelectUnidades(selectEl, valorActual) {
+    var L = (D && D.listas) || { unidades: ['UND'] };
     var unidades = (L.unidades || ['UND']).slice();
-    if (it && it.unidad && unidades.indexOf(it.unidad) < 0) unidades.push(it.unidad);
-    $('fUnidad').innerHTML = unidades.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
-    $('dlLineas').innerHTML = (L.lineas || []).map(function (u) { return '<option value="' + esc(u) + '">'; }).join('');
+    if (valorActual && unidades.indexOf(valorActual) < 0) unidades.push(valorActual);
+    selectEl.innerHTML = unidades.map(function (u) { return '<option>' + esc(u) + '</option>'; }).join('');
+  }
 
+  function llenarSelectCategorias(selectEl, valorActual) {
+    var L = (D && D.listas) || { categorias: [] };
     var grupos = {};
     (L.categorias || []).forEach(function (c) { (grupos[c.grupo] = grupos[c.grupo] || []).push(c); });
     var html = '<option value="">— Sin categoría —</option>';
@@ -240,11 +280,17 @@
         return '<option value="' + esc(c.nombre) + '">' + esc(c.nombre) + ' (' + d + ')</option>';
       }).join('') + '</optgroup>';
     });
-    if (it && it.categoria && !categoria(it.categoria)) {
-      html += '<option value="' + esc(it.categoria) + '">' + esc(it.categoria) + '</option>';
+    if (valorActual && !categoria(valorActual)) {
+      html += '<option value="' + esc(valorActual) + '">' + esc(valorActual) + '</option>';
     }
-    $('fCat').innerHTML = html;
+    selectEl.innerHTML = html;
+  }
 
+  function llenarListas(it) {
+    var L = D.listas || { categorias: [], lineas: [], acciones: [], unidades: ['UND'] };
+    llenarSelectUnidades($('fUnidad'), it && it.unidad);
+    $('dlLineas').innerHTML = (L.lineas || []).map(function (u) { return '<option value="' + esc(u) + '">'; }).join('');
+    llenarSelectCategorias($('fCat'), it && it.categoria);
     var acc = (L.acciones || []).slice();
     if (it && it.accion && acc.indexOf(it.accion) < 0) acc.push(it.accion);
     $('fAccion').innerHTML = '<option value="">— Pendiente —</option>' + acc.map(function (a) { return '<option>' + esc(a) + '</option>'; }).join('');
@@ -258,18 +304,126 @@
       'Se retira ' + plural(c.dias, 'día', 'días') + ' antes de la fecha de vencimiento.';
   }
 
-  function sugerir() {
-    if ($('fCat').dataset.tocado === '1' || !D || !D.listas) return;
-    var t = ' ' + $('fDesc').value.toLowerCase() + ' ';
+  function sugerir(descInput, catSelect, actualizarAyuda) {
+    if (catSelect.dataset.tocado === '1' || !D || !D.listas) return;
+    var t = ' ' + descInput.value.toLowerCase() + ' ';
     for (var i = 0; i < SUGERENCIAS.length; i++) {
       var s = SUGERENCIAS[i];
       if (s.palabras.some(function (p) { return t.indexOf(p) >= 0; })) {
         var c = D.listas.categorias.filter(function (c) { return c.nombre.toLowerCase().indexOf(s.clave) >= 0; })[0];
-        if (c) { $('fCat').value = c.nombre; ayudaCategoria(); }
+        if (c) {
+          catSelect.value = c.nombre;
+          if (actualizarAyuda) ayudaCategoria();
+        }
         return;
       }
     }
   }
+
+  // ---------------------------------------------------------------- autorrelleno Código de barras ↔ SKU Mass
+
+  function mostrarEstadoBarra(tipo, texto) {
+    var box = $('barcodeEstado');
+    if (!texto) { box.classList.add('oculto'); return; }
+    box.className = 'aviso ' + tipo;
+    box.textContent = texto;
+    box.classList.remove('oculto');
+  }
+
+  function aplicarEntradaCatalogoAForm(entry, forzarSobrescribir) {
+    if (!entry) return;
+    if (entry.barcode && (forzarSobrescribir || !$('fBarcode').value.trim())) $('fBarcode').value = entry.barcode;
+    if (entry.sku && (forzarSobrescribir || !$('fSku').value.trim())) $('fSku').value = entry.sku;
+    if (entry.desc && (forzarSobrescribir || !$('fDesc').value.trim())) $('fDesc').value = entry.desc;
+    if (entry.unidad && (forzarSobrescribir || !$('fUnidad').value)) {
+      llenarSelectUnidades($('fUnidad'), entry.unidad);
+      $('fUnidad').value = entry.unidad;
+    }
+    if (entry.costo != null && (forzarSobrescribir || !$('fCosto').value.trim())) $('fCosto').value = String(entry.costo);
+    if (entry.linea && (forzarSobrescribir || !$('fLinea').value.trim())) $('fLinea').value = entry.linea;
+    if (entry.categoria && (forzarSobrescribir || !$('fCat').value)) {
+      llenarSelectCategorias($('fCat'), entry.categoria);
+      $('fCat').value = entry.categoria;
+      $('fCat').dataset.tocado = '1';
+      ayudaCategoria();
+    } else if (!entry.categoria) {
+      sugerir($('fDesc'), $('fCat'), true);
+    }
+  }
+
+  /** Consulta pública gratuita a Open Food Facts (solo para sugerir nombre de EAN desconocidos). */
+  function consultarOpenFoodFacts(barcode, alEncontrar) {
+    if (!/^\d{8,14}$/.test(barcode) || global.MassApp.estaOffline()) return;
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var t = ctrl ? setTimeout(function () { ctrl.abort(); }, 4500) : null;
+    fetch('https://world.openfoodfacts.org/api/v2/product/' + encodeURIComponent(barcode) + '.json?fields=product_name,product_name_es,brands,quantity', {
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function (r) {
+      if (t) clearTimeout(t);
+      return r.ok ? r.json() : null;
+    }).then(function (json) {
+      if (!json || json.status !== 1 || !json.product) return;
+      var pr = json.product;
+      var nom = (pr.product_name_es || pr.product_name || '').trim();
+      var marca = (pr.brands || '').split(',')[0].trim();
+      var cant = (pr.quantity || '').trim();
+      var partes = [];
+      if (marca && nom.toLowerCase().indexOf(marca.toLowerCase()) < 0) partes.push(marca);
+      if (nom) partes.push(nom);
+      if (cant && nom.toLowerCase().indexOf(cant.toLowerCase()) < 0) partes.push(cant);
+      var nombreFinal = partes.join(' ').trim().slice(0, 150);
+      if (nombreFinal) alEncontrar(nombreFinal);
+    }).catch(function () {
+      if (t) clearTimeout(t);
+    });
+  }
+
+  function procesarCodigoBarraEnForm(codigo, vinoDeEscaner) {
+    var limpio = String(codigo || '').replace(/[^0-9A-Za-z\-]/g, '').slice(0, 40);
+    $('fBarcode').value = limpio;
+    if (!limpio) { mostrarEstadoBarra('', ''); return; }
+
+    var encontrado = buscarEnCatalogoPorBarra(limpio);
+    if (encontrado) {
+      aplicarEntradaCatalogoAForm(encontrado, Boolean(vinoDeEscaner));
+      var detalleSku = encontrado.sku ? ('SKU ' + encontrado.sku) : 'sin SKU Mass aún';
+      mostrarEstadoBarra('ok-box', '✓ Encontrado en Catálogo (' + detalleSku + '). Solo completa fecha y cantidad.');
+      if (vinoDeEscaner) {
+        global.MassApp.toast('✓ ' + encontrado.desc);
+        setTimeout(function () { $('fFechaVenc').focus(); }, 80);
+      }
+      return;
+    }
+
+    mostrarEstadoBarra('info', 'Código nuevo (no está en Catálogo). Llena los datos y al guardar quedará memorizado.');
+    if (vinoDeEscaner) {
+      global.MassApp.toast('Código leído: ' + limpio + ' (nuevo)');
+    }
+
+    // Buscar sugerencia opcional de nombre en Open Food Facts sin bloquear al usuario
+    consultarOpenFoodFacts(limpio, function (nombreSugerido) {
+      if ($('fBarcode').value.trim() !== limpio) return;
+      if (!$('fDesc').value.trim()) {
+        $('fDesc').value = nombreSugerido;
+        sugerir($('fDesc'), $('fCat'), true);
+        mostrarEstadoBarra('ok-box', 'Nombre sugerido automáticamente · revisa la descripción, agrega el SKU Mass y guarda para memorizarlo.');
+      }
+    });
+  }
+
+  function procesarSkuEnForm() {
+    var sku = $('fSku').value.trim();
+    if (!sku) return;
+    var encontrado = buscarEnCatalogoPorSku(sku);
+    if (!encontrado) return;
+    var faltanDatos = !$('fDesc').value.trim() || !$('fBarcode').value.trim();
+    if (faltanDatos) {
+      aplicarEntradaCatalogoAForm(encontrado, false);
+      mostrarEstadoBarra('ok-box', '✓ SKU ' + sku + ' encontrado en Catálogo' + (encontrado.barcode ? ' (Barra ' + encontrado.barcode + ')' : '') + '.');
+    }
+  }
+
+  // ---------------------------------------------------------------- modal producto vencimientos
 
   function abrirModal(it) {
     if (!D) return;
@@ -279,6 +433,11 @@
     editandoId = it ? it.id : null;
     llenarListas(it);
     $('mProdTitulo').textContent = it ? 'Editar producto' : 'Nuevo producto';
+
+    var catMatch = (it && it.sku) ? buscarEnCatalogoPorSku(it.sku) : null;
+    $('fBarcode').value = catMatch ? (catMatch.barcode || '') : '';
+    mostrarEstadoBarra('', '');
+
     $('fDesc').value = it ? it.desc : '';
     $('fFechaVenc').value = it ? it.fechaISO : '';
     $('fFechaVenc').min = D.hoy;
@@ -291,9 +450,10 @@
     $('fCat').dataset.tocado = it && it.categoria ? '1' : '0';
     $('fAccion').value = it ? it.accion : '';
     $('fCom').value = it ? it.comentario : '';
+    $('chkGuardarCatalogo').checked = true;
     ayudaCategoria();
     $('modalProd').classList.add('ver');
-    setTimeout(function () { $('fDesc').focus(); }, 60);
+    setTimeout(function () { (it ? $('fDesc') : $('fBarcode')).focus(); }, 60);
   }
 
   function cerrarModal() {
@@ -308,6 +468,7 @@
     }
     var p = {
       id: editandoId || '',
+      barcode: $('fBarcode').value.trim(),
       desc: $('fDesc').value.trim(),
       fechaISO: $('fFechaVenc').value,
       sku: $('fSku').value.trim(),
@@ -317,7 +478,8 @@
       linea: $('fLinea').value.trim(),
       categoria: $('fCat').value,
       accion: $('fAccion').value,
-      comentario: $('fCom').value.trim()
+      comentario: $('fCom').value.trim(),
+      guardarEnCatalogo: $('chkGuardarCatalogo').checked
     };
     if (!p.desc) return global.MassApp.toast('Falta la descripción', true);
     if (!p.fechaISO) return global.MassApp.toast('Falta la fecha de vencimiento', true);
@@ -370,16 +532,155 @@
       });
   }
 
-  function escanearSku() {
-    global.MassScanner.abrir({
-      modo: 'barcode',
-      onDetect: function (codigo) {
-        var limpio = codigo.replace(/[^0-9A-Za-z\-]/g, '').slice(0, 30);
-        $('fSku').value = limpio;
-        global.MassApp.toast('Código leído: ' + limpio);
-      }
+  // ---------------------------------------------------------------- gestor de CATÁLOGO
+
+  function abrirCatalogo() {
+    if (!D) return global.MassApp.toast('Espera a que carguen los datos de Vencimientos', true);
+    $('catBuscar').value = '';
+    pintarCatalogo();
+    $('modalCatalogo').classList.add('ver');
+  }
+
+  function cerrarCatalogo() {
+    $('modalCatalogo').classList.remove('ver');
+  }
+
+  function pintarCatalogo() {
+    var offline = global.MassApp.estaOffline();
+    var lista = catalogoLista();
+    var q = $('catBuscar').value.trim().toLowerCase();
+    $('btnCatNuevo').disabled = offline;
+
+    var vis = lista.filter(function (c) {
+      if (!q) return true;
+      return [c.barcode, c.sku, c.desc, c.linea, c.categoria].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+
+    $('catContador').textContent = vis.length === lista.length
+      ? plural(lista.length, 'producto', 'productos') + ' en catálogo'
+      : 'Mostrando ' + vis.length + ' de ' + lista.length;
+
+    if (!vis.length) {
+      $('catLista').innerHTML = '<div class="vacio-box" style="padding:24px 8px;">' +
+        (lista.length ? 'No hay coincidencias para "' + esc(q) + '".' : 'Tu catálogo está vacío. Se llenará solo al escanear productos o puedes agregarlos con <b>+ Agregar</b>.') +
+        '</div>';
+      return;
+    }
+
+    var dis = offline ? ' disabled' : '';
+    $('catLista').innerHTML = vis.slice(0, 150).map(function (c) {
+      var meta = [c.unidad, c.costo != null ? S(c.costo) : '', c.linea, c.categoria].filter(String).join(' · ');
+      return '<div class="cat-item">' +
+        '<div class="desc" style="font-size:14.5px;">' + esc(c.desc || 'Sin descripción') + '</div>' +
+        '<div class="cat-codes">' +
+          (c.barcode ? '<span class="code-pill">Barra: ' + esc(c.barcode) + '</span>' : '<span class="code-pill falta">Sin barra</span>') +
+          (c.sku ? '<span class="code-pill sku">SKU: ' + esc(c.sku) + '</span>' : '<span class="code-pill falta">Sin SKU Mass</span>') +
+        '</div>' +
+        (meta ? '<div class="meta">' + esc(meta) + '</div>' : '') +
+        '<div class="acc" style="padding-top:6px;">' +
+          '<button type="button" class="b-edit" data-cat-edit="' + esc(c.fila) + '"' + dis + '>Editar</button>' +
+          '<button type="button" class="b-del" data-cat-del="' + esc(c.fila) + '"' + dis + '>Eliminar</button>' +
+        '</div></div>';
+    }).join('');
+  }
+
+  function abrirModalCatItem(item, barcodeInicial) {
+    if (global.MassApp.estaOffline()) {
+      return global.MassApp.toast('Conéctate a internet para editar el Catálogo', true);
+    }
+    editandoCatFila = item ? item.fila : null;
+    $('mCatItemTitulo').textContent = item ? 'Editar producto en Catálogo' : 'Nuevo producto en Catálogo';
+    llenarSelectUnidades($('cUnidad'), item && item.unidad);
+    llenarSelectCategorias($('cCat'), item && item.categoria);
+    $('dlLineas').innerHTML = (((D && D.listas && D.listas.lineas) || [])).map(function (u) {
+      return '<option value="' + esc(u) + '">';
+    }).join('');
+    $('cBarcode').value = item ? (item.barcode || '') : (barcodeInicial || '');
+    $('cSku').value = item ? (item.sku || '') : '';
+    $('cDesc').value = item ? (item.desc || '') : '';
+    $('cUnidad').value = item ? (item.unidad || 'UND') : ((D.listas && D.listas.unidades[0]) || 'UND');
+    $('cCosto').value = item && item.costo != null ? String(item.costo) : '';
+    $('cLinea').value = item ? (item.linea || '') : '';
+    $('cCat').value = item ? (item.categoria || '') : '';
+    $('cCat').dataset.tocado = item && item.categoria ? '1' : '0';
+    $('modalCatItem').classList.add('ver');
+    setTimeout(function () { (item ? $('cDesc') : $('cBarcode')).focus(); }, 60);
+  }
+
+  function cerrarModalCatItem() {
+    $('modalCatItem').classList.remove('ver');
+    editandoCatFila = null;
+  }
+
+  function guardarCatItem(ev) {
+    ev.preventDefault();
+    if (global.MassApp.estaOffline()) {
+      return global.MassApp.toast('Conéctate a internet para guardar en el Catálogo', true);
+    }
+    var payload = {
+      fila: editandoCatFila,
+      barcode: $('cBarcode').value.trim(),
+      sku: $('cSku').value.trim(),
+      desc: $('cDesc').value.trim(),
+      unidad: $('cUnidad').value,
+      costo: $('cCosto').value.trim(),
+      linea: $('cLinea').value.trim(),
+      categoria: $('cCat').value
+    };
+    if (!payload.barcode && !payload.sku) return global.MassApp.toast('Ingresa código de barras o SKU Mass', true);
+    if (!payload.desc) return global.MassApp.toast('Falta la descripción del producto', true);
+    if (payload.costo && (num(payload.costo) == null || num(payload.costo) < 0)) {
+      return global.MassApp.toast('El costo debe ser un número', true);
+    }
+
+    var btn = $('btnCatItemGuardar');
+    btn.disabled = true;
+    btn.textContent = 'Guardando…';
+
+    global.MassAPI.llamarModulo('vencimientos', 'guardarCatalogo', { datos: payload })
+      .then(function (r) {
+        btn.disabled = false;
+        btn.textContent = 'Guardar en Catálogo';
+        D.catalogo = r.catalogo || [];
+        global.MassAPI.guardarCache('vencimientos', D);
+        global.MassApp.marcarOnline();
+        cerrarModalCatItem();
+        pintar();
+        pintarCatalogo();
+        global.MassApp.toast('Catálogo actualizado ✓');
+      })
+      .catch(function (err) {
+        btn.disabled = false;
+        btn.textContent = 'Guardar en Catálogo';
+        if (global.MassApp.manejarErrorAuth(err)) return;
+        global.MassApp.toast(err.message || 'No se pudo guardar en el Catálogo', true);
+      });
+  }
+
+  function eliminarCatItem(fila) {
+    if (global.MassApp.estaOffline()) {
+      return global.MassApp.toast('Conéctate a internet para editar el Catálogo', true);
+    }
+    var item = catalogoLista().filter(function (c) { return String(c.fila) === String(fila); })[0];
+    if (!item || !confirm('¿Quitar "' + item.desc + '" del Catálogo?\n(No borra productos ya registrados en Vencimientos.)')) return;
+    global.MassApp.toast('Eliminando del Catálogo…');
+
+    global.MassAPI.llamarModulo('vencimientos', 'eliminarCatalogo', {
+      fila: item.fila, barcode: item.barcode, sku: item.sku
+    }).then(function (r) {
+      D.catalogo = r.catalogo || [];
+      global.MassAPI.guardarCache('vencimientos', D);
+      global.MassApp.marcarOnline();
+      pintar();
+      pintarCatalogo();
+      global.MassApp.toast('Producto quitado del Catálogo ✓');
+    }).catch(function (err) {
+      if (global.MassApp.manejarErrorAuth(err)) return;
+      global.MassApp.toast(err.message || 'No se pudo eliminar', true);
     });
   }
+
+  // ---------------------------------------------------------------- inicialización de eventos
 
   function init() {
     if (iniciado) return;
@@ -389,9 +690,18 @@
     $('btnProdCancelar').addEventListener('click', cerrarModal);
     $('modalProd').addEventListener('click', function (ev) { if (ev.target === this) cerrarModal(); });
     $('formProd').addEventListener('submit', guardarProducto);
-    $('btnScanSku').addEventListener('click', escanearSku);
 
-    $('fDesc').addEventListener('input', sugerir);
+    // Escáner y autorrelleno en formulario de Vencimientos
+    $('btnScanBarcode').addEventListener('click', function () {
+      global.MassScanner.abrir({
+        modo: 'barcode',
+        onDetect: function (codigo) { procesarCodigoBarraEnForm(codigo, true); }
+      });
+    });
+    $('fBarcode').addEventListener('change', function () { procesarCodigoBarraEnForm(this.value, false); });
+    $('fSku').addEventListener('change', procesarSkuEnForm);
+
+    $('fDesc').addEventListener('input', function () { sugerir($('fDesc'), $('fCat'), true); });
     $('fCat').addEventListener('change', function () { this.dataset.tocado = '1'; ayudaCategoria(); });
     $('vencBuscar').addEventListener('input', pintar);
     $('vencOrden').addEventListener('change', pintar);
@@ -409,19 +719,98 @@
       if (e && D) abrirModal(D.items.filter(function (x) { return x.id === e.getAttribute('data-editar'); })[0]);
       if (d) eliminar(d.getAttribute('data-eliminar'));
     });
+
+    // Gestor de Catálogo
+    $('btnAbrirCatalogo').addEventListener('click', abrirCatalogo);
+    $('btnCatCerrar').addEventListener('click', cerrarCatalogo);
+    $('modalCatalogo').addEventListener('click', function (ev) { if (ev.target === this) cerrarCatalogo(); });
+    $('catBuscar').addEventListener('input', pintarCatalogo);
+    $('btnCatNuevo').addEventListener('click', function () {
+      var q = $('catBuscar').value.trim();
+      if (/^[0-9\-]{6,40}$/.test(q)) abrirModalCatItem(null, q);
+      else {
+        abrirModalCatItem(null, '');
+        if (q) $('cDesc').value = q;
+      }
+    });
+
+    $('btnCatScanBuscar').addEventListener('click', function () {
+      global.MassScanner.abrir({
+        modo: 'barcode',
+        onDetect: function (codigo) {
+          var limpio = String(codigo || '').replace(/[^0-9A-Za-z\-]/g, '').slice(0, 40);
+          $('catBuscar').value = limpio;
+          pintarCatalogo();
+          if (!buscarEnCatalogoPorBarra(limpio) && !global.MassApp.estaOffline()) {
+            if (confirm('El código ' + limpio + ' aún no está en el Catálogo. ¿Deseas agregarlo ahora?')) {
+              abrirModalCatItem(null, limpio);
+              consultarOpenFoodFacts(limpio, function (nom) {
+                if (!$('cDesc').value.trim()) {
+                  $('cDesc').value = nom;
+                  sugerir($('cDesc'), $('cCat'), false);
+                }
+              });
+            }
+          }
+        }
+      });
+    });
+
+    $('catLista').addEventListener('click', function (ev) {
+      var e = ev.target.closest('[data-cat-edit]');
+      var d = ev.target.closest('[data-cat-del]');
+      if (e) {
+        var f = e.getAttribute('data-cat-edit');
+        var it = catalogoLista().filter(function (c) { return String(c.fila) === String(f); })[0];
+        if (it) abrirModalCatItem(it);
+      }
+      if (d) eliminarCatItem(d.getAttribute('data-cat-del'));
+    });
+
+    // Modal agregar/editar item de Catálogo
+    $('btnCatItemCancelar').addEventListener('click', cerrarModalCatItem);
+    $('modalCatItem').addEventListener('click', function (ev) { if (ev.target === this) cerrarModalCatItem(); });
+    $('formCatItem').addEventListener('submit', guardarCatItem);
+    $('cDesc').addEventListener('input', function () { sugerir($('cDesc'), $('cCat'), false); });
+    $('cCat').addEventListener('change', function () { this.dataset.tocado = '1'; });
+    $('btnCatScanCampo').addEventListener('click', function () {
+      global.MassScanner.abrir({
+        modo: 'barcode',
+        onDetect: function (codigo) {
+          var limpio = String(codigo || '').replace(/[^0-9A-Za-z\-]/g, '').slice(0, 40);
+          $('cBarcode').value = limpio;
+          global.MassApp.toast('Código leído: ' + limpio);
+          if (!$('cDesc').value.trim()) {
+            consultarOpenFoodFacts(limpio, function (nom) {
+              if (!$('cDesc').value.trim()) {
+                $('cDesc').value = nom;
+                sugerir($('cDesc'), $('cCat'), false);
+              }
+            });
+          }
+        }
+      });
+    });
+  }
+
+  function cerrarTodosModales() {
+    cerrarModal();
+    cerrarModalCatItem();
+    cerrarCatalogo();
   }
 
   function reset() {
     D = null;
     filtro = 'todos';
     editandoId = null;
+    editandoCatFila = null;
   }
 
   global.MassVenc = {
     init: init,
     cargar: cargar,
     repintarEstado: function () { if (D) pintar(); },
-    cerrarModal: cerrarModal,
+    cerrarModal: cerrarTodosModales,
     reset: reset
   };
 })(window);

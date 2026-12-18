@@ -1,5 +1,5 @@
 /* Service Worker – PWA Unificada MASS (App Shell offline + actualizaciones seguras) */
-const CACHE_NAME = 'mass-pwa-v1.0.0';
+const CACHE_NAME = 'mass-pwa-v1.1.0';
 const APP_SHELL = [
   './',
   './index.html',

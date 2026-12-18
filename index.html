@@ -181,7 +181,10 @@
               <h2>Control de Vencimientos</h2>
               <div class="ayuda" id="vencHoyTxt" style="margin-top:0;">Cargando fecha…</div>
             </div>
-            <button type="button" class="btn-nuevo" id="btnNuevoProd">+ Nuevo</button>
+            <div class="venc-top-acciones">
+              <button type="button" class="btn-cat-open" id="btnAbrirCatalogo">📚 Catálogo</button>
+              <button type="button" class="btn-nuevo" id="btnNuevoProd">+ Nuevo</button>
+            </div>
           </div>
 
           <section class="resumen" id="vencResumen"></section>
@@ -323,15 +326,24 @@
   <div class="modal" id="modalProd" role="dialog" aria-modal="true" aria-labelledby="mProdTitulo">
     <form class="hoja" id="formProd" autocomplete="off" novalidate>
       <h2 id="mProdTitulo">Nuevo producto</h2>
-      <div class="ayuda">Los campos con * son obligatorios.</div>
+      <div class="ayuda">Escanea el código de barras para autorrellenar desde el Catálogo (si existe). Los campos con * son obligatorios.</div>
 
-      <label class="campo-label" for="fDesc">Descripción *</label>
-      <input class="campo-input" id="fDesc" maxlength="150" required placeholder="Ej. LUA Lavavajillas líquido limón 500 ml">
-
-      <label class="campo-label" for="fSku">Código SKU / Código de barras</label>
+      <label class="campo-label" for="fBarcode">Código de barras del empaque (EAN)</label>
       <div class="input-con-btn">
-        <input class="campo-input amar" id="fSku" inputmode="numeric" maxlength="30" placeholder="Escanea o escribe el código">
-        <button type="button" class="btn-scan" id="btnScanSku">📷 Escanear</button>
+        <input class="campo-input" id="fBarcode" inputmode="numeric" maxlength="40" placeholder="Escanea o escribe el código de barras">
+        <button type="button" class="btn-scan" id="btnScanBarcode">📷 Escanear</button>
+      </div>
+      <div id="barcodeEstado" class="aviso info oculto" style="margin-top:6px;"></div>
+
+      <div class="tres">
+        <div>
+          <label class="campo-label" for="fDesc">Descripción *</label>
+          <input class="campo-input" id="fDesc" maxlength="150" required placeholder="Ej. Gloria Leche 130g">
+        </div>
+        <div>
+          <label class="campo-label" for="fSku">Código SKU Mass</label>
+          <input class="campo-input amar" id="fSku" inputmode="numeric" maxlength="30" placeholder="Ej. 20281525">
+        </div>
       </div>
 
       <div class="tres">
@@ -370,9 +382,87 @@
       <label class="campo-label" for="fCom">Comentario</label>
       <textarea class="campo-input" id="fCom" rows="2" maxlength="300"></textarea>
 
+      <label class="check-fila">
+        <input type="checkbox" id="chkGuardarCatalogo" checked>
+        <span>Memorizar en Catálogo (vincular Código de barras ↔ SKU Mass)</span>
+      </label>
+
       <div class="botones-modal">
         <button type="button" class="b-no" id="btnProdCancelar">Cancelar</button>
         <button type="submit" class="b-ok" id="btnProdGuardar">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================================================================ MODAL: CATÁLOGO DE PRODUCTOS -->
+  <div class="modal" id="modalCatalogo" role="dialog" aria-modal="true" aria-labelledby="catTitulo">
+    <div class="hoja hoja-grande">
+      <div class="cat-header-modal">
+        <div>
+          <h2 id="catTitulo">Catálogo (Barras ↔ SKU)</h2>
+          <div class="ayuda" id="catContador" style="margin-top:0;">0 productos</div>
+        </div>
+        <button type="button" class="btn-nuevo" id="btnCatNuevo" style="padding:8px 12px;font-size:13px;">+ Agregar</button>
+      </div>
+
+      <div class="input-con-btn" style="margin-top:8px;">
+        <input class="campo-input" id="catBuscar" type="search" placeholder="Buscar por barra, SKU, nombre o línea…" autocomplete="off">
+        <button type="button" class="btn-scan" id="btnCatScanBuscar">📷</button>
+      </div>
+
+      <div class="ayuda">También puedes pegar productos en bloque desde Excel directamente en la pestaña <b>CATALOGO</b> del Google Sheet.</div>
+
+      <div class="cat-lista" id="catLista"></div>
+
+      <div class="botones-modal">
+        <button type="button" class="b-ok" id="btnCatCerrar">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================================================================ MODAL: EDITAR ITEM DE CATÁLOGO -->
+  <div class="modal" id="modalCatItem" role="dialog" aria-modal="true" aria-labelledby="mCatItemTitulo">
+    <form class="hoja" id="formCatItem" autocomplete="off" novalidate>
+      <h2 id="mCatItemTitulo">Nuevo producto en Catálogo</h2>
+      <div class="ayuda">Vincula el código de barras del empaque con el SKU interno de Tiendas MASS.</div>
+
+      <label class="campo-label" for="cBarcode">Código de barras (EAN)</label>
+      <div class="input-con-btn">
+        <input class="campo-input" id="cBarcode" inputmode="numeric" maxlength="40" placeholder="Ej. 7750182001234">
+        <button type="button" class="btn-scan" id="btnCatScanCampo">📷 Escanear</button>
+      </div>
+
+      <div class="tres">
+        <div>
+          <label class="campo-label" for="cDesc">Descripción *</label>
+          <input class="campo-input" id="cDesc" maxlength="150" required placeholder="Nombre del producto">
+        </div>
+        <div>
+          <label class="campo-label" for="cSku">Código SKU Mass</label>
+          <input class="campo-input amar" id="cSku" inputmode="numeric" maxlength="30" placeholder="Ej. 20281525">
+        </div>
+      </div>
+
+      <div class="dos">
+        <div>
+          <label class="campo-label" for="cUnidad">Unidad</label>
+          <select class="campo-input" id="cUnidad"></select>
+        </div>
+        <div>
+          <label class="campo-label" for="cCosto">Costo unitario (S/)</label>
+          <input class="campo-input" id="cCosto" inputmode="decimal" placeholder="0.00">
+        </div>
+      </div>
+
+      <label class="campo-label" for="cLinea">Línea</label>
+      <input class="campo-input" id="cLinea" list="dlLineas" maxlength="60">
+
+      <label class="campo-label" for="cCat">Categoría de retiro</label>
+      <select class="campo-input" id="cCat"></select>
+
+      <div class="botones-modal">
+        <button type="button" class="b-no" id="btnCatItemCancelar">Cancelar</button>
+        <button type="submit" class="b-ok" id="btnCatItemGuardar">Guardar en Catálogo</button>
       </div>
     </form>
   </div>

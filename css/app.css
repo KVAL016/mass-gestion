@@ -480,13 +480,29 @@ textarea.campo-input { min-height: 46px; resize: vertical; font-size: 15px; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 8px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 .venc-top-bar h2 {
   margin: 0;
   font-size: 15px;
   color: var(--azul-osc);
+}
+.venc-top-acciones {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.btn-cat-open {
+  background: var(--azul-osc);
+  color: #fff;
+  border: 0;
+  border-radius: 12px;
+  padding: 10px 13px;
+  font-weight: 800;
+  font-size: 13.5px;
+  white-space: nowrap;
 }
 .btn-nuevo {
   background: var(--amarillo);
@@ -500,6 +516,51 @@ textarea.campo-input { min-height: 46px; resize: vertical; font-size: 15px; }
   box-shadow: 0 2px 6px rgba(0,0,0,0.08);
 }
 .btn-nuevo:disabled { opacity: 0.5; cursor: not-allowed; }
+
+/* Catálogo modal */
+.hoja-grande {
+  max-width: 680px;
+}
+.cat-header-modal {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.cat-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  max-height: 54dvh;
+  overflow: auto;
+}
+.cat-item {
+  border: 1px solid var(--borde);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: #FAFBFD;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cat-codes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.code-pill {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--azul-bg);
+  color: var(--azul-osc);
+}
+.code-pill.sku { background: var(--amarillo-suave); color: #7C4A00; }
+.code-pill.falta { background: var(--gris-bg); color: var(--suave); font-weight: 600; }
 
 .resumen {
   display: grid;
