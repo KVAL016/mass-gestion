@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1F3864">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="MASS Gestión">
+  <title>Gestión Tienda MASS</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="apple-touch-icon" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./css/app.css">
+</head>
+<body>
+
+  <!-- ================================================================ PANTALLA 1: ONBOARDING / CONEXIÓN -->
+  <section id="pantallaOnboarding" class="pantalla-centro oculto">
+    <div class="marca-top">
+      <img class="marca-logo" src="./icons/icon-192.png" alt="Logo MASS">
+      <h1>Gestión Tienda MASS</h1>
+      <p>KPIs diarios y Control de Vencimientos en una sola app</p>
+    </div>
+
+    <div class="caja-auth">
+      <h2>Conectar con Google Sheets</h2>
+      <p class="desc-suave">Esta app se conecta directo a las hojas de Google de tu tienda. No guarda datos en servidores externos.</p>
+
+      <button type="button" class="btn azul" id="btnOnbEscanearQr">📷 Escanear QR del coordinador</button>
+      <div class="ayuda" style="text-align:center;margin-top:6px;">Si el coordinador te pasó un enlace por WhatsApp, solo ábrelo y se conectará sola.</div>
+
+      <hr style="border:0;border-top:1px solid var(--borde);margin:16px 0;">
+
+      <form id="formOnboarding" autocomplete="off">
+        <label class="campo-label" for="onbKpisUrl">Enlace Web App de KPIs (termina en /exec)</label>
+        <input class="campo-input" id="onbKpisUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+
+        <label class="campo-label" for="onbVencUrl">Enlace Web App de Vencimientos (termina en /exec)</label>
+        <input class="campo-input" id="onbVencUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+
+        <div id="onbEstado" class="aviso oculto"></div>
+
+        <div class="btn-fila">
+          <button type="button" class="btn sec" id="btnOnbProbar">Probar conexión</button>
+          <button type="submit" class="btn" id="btnOnbGuardar">Conectar tienda</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================================================================ PANTALLA 2: ACCESO POR PIN -->
+  <section id="pantallaPin" class="pantalla-centro oculto">
+    <div class="marca-top">
+      <img class="marca-logo" src="./icons/icon-192.png" alt="Logo MASS">
+      <h1 id="pinNombreLocal">TIENDA MASS</h1>
+      <p>Acceso seguro a KPIs y Vencimientos</p>
+    </div>
+
+    <div class="caja-auth">
+      <h2>Ingresa tu PIN</h2>
+      <p class="desc-suave">Usa el <b>PIN de equipo</b> (consultar KPIs y gestionar vencimientos) o el <b>PIN de coordinador</b> (acceso total).</p>
+
+      <form id="formPin" autocomplete="off">
+        <input class="campo-input pin-input" id="fPinAcceso" type="password" inputmode="numeric" maxlength="12" placeholder="••••" required>
+
+        <label class="check-fila">
+          <input type="checkbox" id="chkRecordarPin" checked>
+          <span>Recordar PIN en este celular (permite consulta sin internet)</span>
+        </label>
+
+        <div id="pinError" class="aviso err-box oculto"></div>
+
+        <button type="submit" class="btn" id="btnEntrarPin">Ingresar</button>
+      </form>
+
+      <button type="button" class="link-discreto" id="btnPinCambiarHojas">Cambiar hojas de Google Sheets</button>
+    </div>
+  </section>
+
+  <!-- ================================================================ PANTALLA 3: APP PRINCIPAL -->
+  <div id="pantallaApp" class="oculto">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="header-izq">
+          <div class="header-titulo">
+            <h1>MASS Gestión</h1>
+            <span class="pill-local" id="hdrLocal">…</span>
+            <span class="pill-rol" id="hdrRol">Equipo</span>
+          </div>
+          <div class="header-sub">
+            <span class="vivo carga" id="hdrVivo"><i></i><span id="hdrVivoTxt">Conectando…</span></span>
+          </div>
+        </div>
+        <button type="button" class="btn-header" id="btnRefrescarGlobal" aria-label="Actualizar">⟳ Actualizar</button>
+      </div>
+    </header>
+
+    <div style="padding: 0 12px;">
+      <div id="bannerInstalar" class="banner-estado banner-instalar oculto">
+        <span>Instala la app en tu celular para abrirla a pantalla completa</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button type="button" id="btnInstalarPwa">Instalar</button>
+          <button type="button" id="btnCerrarBannerInstalar" style="background:none;color:var(--suave);padding:4px 6px;">✕</button>
+        </div>
+      </div>
+
+      <div id="bannerOffline" class="banner-estado banner-offline oculto">
+        <span>📡 <span id="bannerOfflineTxt">Sin conexión · Modo consulta</span></span>
+      </div>
+    </div>
+
+    <main class="app-main">
+      <!-- ==================== TAB 1: KPIS ==================== -->
+      <section id="vistaKpis" class="oculto">
+        <div id="kpisSinUrl" class="tarjeta oculto">
+          <h2>KPIs no conectado</h2>
+          <p class="ayuda" style="font-size:14px;">Aún no se configuró el enlace de Google Sheets para KPIs. El coordinador puede agregarlo en <b>Ajustes</b>.</p>
+        </div>
+
+        <div id="kpisContenido">
+          <div class="selector-mes">
+            <button type="button" class="btn-mes-nav" id="btnMesAnterior" aria-label="Mes anterior">◀</button>
+            <select id="kpiMesSelect" aria-label="Seleccionar mes"></select>
+            <button type="button" class="btn-mes-nav" id="btnMesSiguiente" aria-label="Mes siguiente">▶</button>
+          </div>
+
+          <section class="tarjeta" id="tarjetaAvance">
+            <div class="cargando">Cargando datos de KPIs…</div>
+          </section>
+
+          <div id="avisoSoloLecturaKpi" class="aviso info oculto" style="margin-bottom:12px;">
+            👁️ Estás en modo <b>Equipo</b> (solo consulta en KPIs). Para registrar ventas o editar metas se requiere el PIN de coordinador.
+          </div>
+
+          <section class="tarjeta oculto" id="tarjetaFormKpi">
+            <h2>Registrar / corregir día</h2>
+            <form id="formKpi" autocomplete="off">
+              <label class="campo-label" for="fFecha">Fecha</label>
+              <input class="campo-input" type="date" id="fFecha" required>
+
+              <label class="campo-label" for="fVenta">Venta del día (S/)</label>
+              <input class="campo-input" id="fVenta" inputmode="decimal" placeholder="0.00">
+
+              <div class="dos">
+                <div>
+                  <label class="campo-label" for="fMc">Merma conocida (S/)</label>
+                  <input class="campo-input" id="fMc" inputmode="decimal" placeholder="0.00">
+                </div>
+                <div>
+                  <label class="campo-label" for="fMd">Merma desconocida (S/)</label>
+                  <input class="campo-input" id="fMd" inputmode="decimal" placeholder="0.00">
+                </div>
+              </div>
+
+              <label class="campo-label" for="fObs">Observaciones (opcional)</label>
+              <textarea class="campo-input" id="fObs" rows="2" maxlength="300"></textarea>
+
+              <div class="aviso oculto" id="avisoEditarKpi">Este día ya tiene datos: al guardar los vas a corregir.</div>
+              <button class="btn" id="btnGuardarKpi" type="submit">Guardar día</button>
+            </form>
+          </section>
+
+          <section class="tarjeta">
+            <h2>Días del mes</h2>
+            <ul class="dias" id="listaDias"><li class="cargando">Cargando…</li></ul>
+          </section>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: VENCIMIENTOS ==================== -->
+      <section id="vistaVenc" class="oculto">
+        <div id="vencSinUrl" class="tarjeta oculto">
+          <h2>Vencimientos no conectado</h2>
+          <p class="ayuda" style="font-size:14px;">Aún no se configuró el enlace de Google Sheets para Vencimientos. El coordinador puede agregarlo en <b>Ajustes</b>.</p>
+        </div>
+
+        <div id="vencContenido">
+          <div class="venc-top-bar">
+            <div>
+              <h2>Control de Vencimientos</h2>
+              <div class="ayuda" id="vencHoyTxt" style="margin-top:0;">Cargando fecha…</div>
+            </div>
+            <button type="button" class="btn-nuevo" id="btnNuevoProd">+ Nuevo</button>
+          </div>
+
+          <section class="resumen" id="vencResumen"></section>
+
+          <div class="herr">
+            <input id="vencBuscar" type="search" placeholder="Buscar descripción, SKU, línea…" autocomplete="off">
+            <select id="vencOrden" aria-label="Ordenar">
+              <option value="asc">Vence primero</option>
+              <option value="desc">Vence último</option>
+              <option value="valor">Mayor valor en riesgo</option>
+              <option value="nombre">Descripción A-Z</option>
+            </select>
+          </div>
+
+          <p class="contador" id="vencContador"></p>
+          <section class="lista-venc" id="vencLista"><div class="vacio-box">Cargando productos…</div></section>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: AJUSTES Y TRASPASO ==================== -->
+      <section id="vistaAjustes" class="oculto">
+        <section class="tarjeta">
+          <h2>Estado de la tienda</h2>
+          <div class="estado-fila"><span>Tienda</span><strong id="ajLocal">—</strong></div>
+          <div class="estado-fila"><span>Nivel de acceso</span><strong id="ajRol">—</strong></div>
+          <div class="estado-fila"><span>Hoja KPIs</span><strong id="ajEstadoKpis">—</strong></div>
+          <div class="estado-fila"><span>Hoja Vencimientos</span><strong id="ajEstadoVenc">—</strong></div>
+
+          <button type="button" class="btn azul oculto" id="btnAjInstalar">📲 Instalar app en este celular</button>
+          <button type="button" class="btn" id="btnAjElevarCoord">🔑 Activar modo Coordinador</button>
+          <button type="button" class="btn sec" id="btnAjCerrarSesion">🔒 Cerrar sesión</button>
+        </section>
+
+        <!-- Panel exclusivo de Coordinador -->
+        <div id="ajSoloCoord" class="oculto">
+          <section class="tarjeta">
+            <h2>Compartir con el personal (Enlace y QR)</h2>
+            <p class="ayuda" style="font-size:13px;margin-top:0;">
+              Comparte este enlace o muestra el código QR para conectar los celulares del equipo a las hojas actuales de Google Sheets.
+              <b>Por seguridad, el enlace NO incluye ningún PIN.</b>
+            </p>
+            <div class="qr-wrap">
+              <canvas id="ajQrCanvas" width="240" height="240"></canvas>
+              <div class="url-preview" id="ajEnlaceTexto"></div>
+              <div class="btn-fila" style="width:100%;">
+                <button type="button" class="btn sec" id="btnAjCopiarEnlace">📋 Copiar enlace</button>
+                <button type="button" class="btn azul" id="btnAjCompartirEnlace">📤 Compartir</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="tarjeta">
+            <h2>Cambiar Google Sheets (Traspaso de cuenta)</h2>
+            <p class="ayuda" style="font-size:13px;margin-top:0;">
+              Si cambias de cuenta de Google, pega aquí los nuevos enlaces <code>/exec</code> de cada hoja. No necesitas tocar el código de la app.
+            </p>
+            <form id="formAjUrls" autocomplete="off">
+              <label class="campo-label" for="ajKpisUrl">Enlace Web App de KPIs (/exec)</label>
+              <input class="campo-input" id="ajKpisUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+
+              <label class="campo-label" for="ajVencUrl">Enlace Web App de Vencimientos (/exec)</label>
+              <input class="campo-input" id="ajVencUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec">
+
+              <div id="ajUrlsEstado" class="aviso oculto"></div>
+
+              <div class="btn-fila">
+                <button type="button" class="btn sec" id="btnAjProbarUrls">Probar conexión</button>
+                <button type="submit" class="btn" id="btnAjGuardarUrls">Guardar enlaces</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="tarjeta">
+            <h2>Cambiar PINs de seguridad</h2>
+            <p class="ayuda" style="font-size:13px;margin-top:0;">
+              Al cambiar el PIN de equipo, cualquier excolaborador pierde acceso de inmediato. Se actualiza en ambas hojas a la vez.
+            </p>
+            <form id="formAjPines" autocomplete="off">
+              <div class="dos">
+                <div>
+                  <label class="campo-label" for="ajPinEquipo">Nuevo PIN Equipo</label>
+                  <input class="campo-input" id="ajPinEquipo" type="password" inputmode="numeric" maxlength="12" placeholder="4-12 dígitos">
+                </div>
+                <div>
+                  <label class="campo-label" for="ajPinCoord">Nuevo PIN Coordinador</label>
+                  <input class="campo-input" id="ajPinCoord" type="password" inputmode="numeric" maxlength="12" placeholder="Distinto al de equipo">
+                </div>
+              </div>
+
+              <label class="campo-label" for="ajNombreLocal">Nombre de la tienda (opcional)</label>
+              <input class="campo-input" id="ajNombreLocal" maxlength="40" placeholder="Ej. JESÚS 22">
+
+              <div id="ajPinesEstado" class="aviso oculto"></div>
+
+              <button type="submit" class="btn oscuro" id="btnAjGuardarPines">Guardar nuevos PINs</button>
+            </form>
+          </section>
+
+          <section class="tarjeta">
+            <details class="guia-acordeon">
+              <summary>📘 Guía rápida: cómo traspasar a otra cuenta Google</summary>
+              <ol>
+                <li>El nuevo coordinador abre cada Google Sheet (KPIs y Vencimientos) y toca <b>Archivo → Hacer una copia</b> en su propia cuenta de Google Drive (el código Apps Script se copia solo).</li>
+                <li>En cada copia, abre <b>Extensiones → Apps Script → Implementar → Nueva implementación → Aplicación web</b> (Ejecutar como: <b>Yo</b>, Acceso: <b>Cualquier usuario</b>) y copia el enlace <code>/exec</code>.</li>
+                <li>Pega ambos enlaces arriba en <b>Cambiar Google Sheets</b>, toca <b>Guardar enlaces</b> e ingresa con el PIN inicial (<code>2299</code>).</li>
+                <li>Cambia los PINs aquí mismo y comparte el <b>Enlace / Código QR</b> con el personal para que sus celulares apunten a la nueva cuenta.</li>
+              </ol>
+            </details>
+          </section>
+        </div>
+
+        <section class="tarjeta">
+          <h2>Dispositivo y caché sin conexión</h2>
+          <button type="button" class="btn azul" id="btnAjEscanearQr">📷 Escanear QR de nueva cuenta</button>
+          <button type="button" class="btn sec" id="btnAjLimpiarCache">🧹 Borrar datos guardados sin conexión</button>
+          <button type="button" class="btn peligro" id="btnAjDesconectar">Desconectar tienda de este celular</button>
+        </section>
+      </section>
+    </main>
+
+    <!-- Navegación inferior -->
+    <nav class="bottom-nav" aria-label="Navegación principal">
+      <button type="button" class="nav-btn" data-tab="kpis">
+        <span class="nav-ico">📊</span>
+        <span>KPIs</span>
+      </button>
+      <button type="button" class="nav-btn activo" data-tab="venc">
+        <span class="nav-ico">📦</span>
+        <span>Vencimientos</span>
+      </button>
+      <button type="button" class="nav-btn" data-tab="ajustes">
+        <span class="nav-ico">⚙️</span>
+        <span>Ajustes</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ================================================================ MODAL: PRODUCTO VENCIMIENTOS -->
+  <div class="modal" id="modalProd" role="dialog" aria-modal="true" aria-labelledby="mProdTitulo">
+    <form class="hoja" id="formProd" autocomplete="off" novalidate>
+      <h2 id="mProdTitulo">Nuevo producto</h2>
+      <div class="ayuda">Los campos con * son obligatorios.</div>
+
+      <label class="campo-label" for="fDesc">Descripción *</label>
+      <input class="campo-input" id="fDesc" maxlength="150" required placeholder="Ej. LUA Lavavajillas líquido limón 500 ml">
+
+      <label class="campo-label" for="fSku">Código SKU / Código de barras</label>
+      <div class="input-con-btn">
+        <input class="campo-input amar" id="fSku" inputmode="numeric" maxlength="30" placeholder="Escanea o escribe el código">
+        <button type="button" class="btn-scan" id="btnScanSku">📷 Escanear</button>
+      </div>
+
+      <div class="tres">
+        <div>
+          <label class="campo-label" for="fFechaVenc">Fecha de vencimiento *</label>
+          <input class="campo-input amar" id="fFechaVenc" type="date" required>
+        </div>
+        <div>
+          <label class="campo-label" for="fCant">Cantidad *</label>
+          <input class="campo-input amar" id="fCant" inputmode="decimal" required placeholder="0">
+        </div>
+      </div>
+
+      <div class="dos">
+        <div>
+          <label class="campo-label" for="fUnidad">Unidad</label>
+          <select class="campo-input" id="fUnidad"></select>
+        </div>
+        <div>
+          <label class="campo-label" for="fCosto">Costo unitario (S/)</label>
+          <input class="campo-input" id="fCosto" inputmode="decimal" placeholder="0.00">
+        </div>
+      </div>
+
+      <label class="campo-label" for="fLinea">Línea</label>
+      <input class="campo-input" id="fLinea" list="dlLineas" maxlength="60">
+      <datalist id="dlLineas"></datalist>
+
+      <label class="campo-label" for="fCat">Categoría de retiro</label>
+      <select class="campo-input" id="fCat"></select>
+      <div class="ayuda" id="catAyuda"></div>
+
+      <label class="campo-label" for="fAccion">Acción coordinador / regional</label>
+      <select class="campo-input" id="fAccion"></select>
+
+      <label class="campo-label" for="fCom">Comentario</label>
+      <textarea class="campo-input" id="fCom" rows="2" maxlength="300"></textarea>
+
+      <div class="botones-modal">
+        <button type="button" class="b-no" id="btnProdCancelar">Cancelar</button>
+        <button type="submit" class="b-ok" id="btnProdGuardar">Guardar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================================================================ MODAL: ELEVAR A COORDINADOR -->
+  <div class="modal" id="modalElevar" role="dialog" aria-modal="true">
+    <form class="hoja" id="formElevar" autocomplete="off">
+      <h2>Activar modo Coordinador</h2>
+      <div class="ayuda">Ingresa el PIN de coordinador para editar KPIs, cambiar hojas de Google Sheets o modificar los PINs.</div>
+      <label class="campo-label" for="fPinElevar">PIN de coordinador</label>
+      <input class="campo-input pin-input" id="fPinElevar" type="password" inputmode="numeric" maxlength="12" placeholder="••••" required>
+      <div class="botones-modal">
+        <button type="button" class="b-no" id="btnElevarCancelar">Cancelar</button>
+        <button type="submit" class="b-ok" id="btnElevarOk">Activar</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- ================================================================ MODAL: ESCÁNER CÁMARA -->
+  <div class="modal" id="modalScanner" role="dialog" aria-modal="true" aria-labelledby="scannerTitulo">
+    <div class="hoja">
+      <h2 id="scannerTitulo">Escanear código</h2>
+      <div class="ayuda" id="scannerEstado">Iniciando cámara…</div>
+      <div class="scanner-box">
+        <video id="scannerVideo" playsinline muted></video>
+        <div class="scanner-marco"><div class="scanner-linea"></div></div>
+      </div>
+      <div class="botones-modal">
+        <button type="button" class="b-no oculto" id="btnScannerLinterna">🔦 Linterna</button>
+        <button type="button" class="b-ok" id="btnScannerCerrar">Cerrar cámara</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="./js/qr.js"></script>
+  <script src="./js/scanner.js"></script>
+  <script src="./js/api.js"></script>
+  <script src="./js/kpis.js"></script>
+  <script src="./js/vencimientos.js"></script>
+  <script src="./js/ajustes.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
